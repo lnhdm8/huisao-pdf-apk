@@ -8,6 +8,8 @@ const Scanner = (() => {
   /* Capacitor 原生相机（仅 APK 内启用，网页版不受影响） */
   let NativeCamera = null;
   let nativeMode = false;
+  // 仅加载插件模块，不再有副作用（切换 nativeMode / 隐藏按钮等）。
+  // nativeMode 只在真正走系统相机回退时显式设置，避免误切导致拍照失效。
   async function ensureNativeCamera() {
     if (NativeCamera) return NativeCamera;
     try {
@@ -15,18 +17,6 @@ const Scanner = (() => {
           !window.Capacitor.isNativePlatform()) return null;
       const mod = await import('https://cdn.jsdelivr.net/npm/@capacitor/camera@8.2.7/+esm');
       NativeCamera = mod;
-      nativeMode = true;
-      const flip = $('#btnFlip'), torch = $('#btnTorch');
-      if (flip) flip.style.display = 'none';
-      if (torch) torch.style.display = 'none';
-      const cap = $('#btnCapture');
-      if (cap) cap.textContent = '拍照';
-      const ph = $('#cameraPlaceholder');
-      if (ph) {
-        ph.innerHTML = '<div style="text-align:center;padding:20px;color:#9fb0c8;line-height:1.8">'
-          + '<div style="font-size:15px;font-weight:600;margin-bottom:8px">原生相机模式</div>'
-          + '点击下方「拍照」按钮<br>使用系统相机拍摄文档</div>';
-      }
     } catch (e) {
       console.warn('Native camera plugin load failed:', e);
       return null;
@@ -76,36 +66,59 @@ const Scanner = (() => {
     // 优先使用 WebView 实时预览（支持自动识别拍照）
     if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
       try {
-        stream = await navigator.mediaDevices.getUserMedia({
-          audio: false,
-          video: {
-            facingMode: { ideal: facing },
-            width: { ideal: 4096 },
-            height: { ideal: 3072 }
-          }
-        });
+        // 关键：显式请求连续自动对焦 + 高分辨率，解决 WebView 默认定焦导致拍摄发虚
+        const baseVideo = { facingMode: { ideal: facing }, width: { ideal: 4096 }, height: { ideal: 3072 } };
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            audio: false,
+            video: Object.assign({}, baseVideo, { focusMode: { ideal: 'continuous' } })
+          });
+        } catch (e1) {
+          // 某些 WebView 不接受 focusMode 约束：回退到基础约束，保证摄像头一定能打开
+          console.warn('focus constraint rejected, retry basic:', e1 && e1.name);
+          stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: baseVideo });
+        }
         video.srcObject = stream;
         await video.play();
         placeholder.style.display = 'none';
         nativeMode = false;
         const track = stream.getVideoTracks()[0];
-        const caps = track.getCapabilities ? track.getCapabilities() : {};
-        torchSupported = !!(caps.torch);
+        // 部分 WebView 忽略初始约束，再主动应用一次连续自动对焦
+        try {
+          const caps = track.getCapabilities ? track.getCapabilities() : {};
+          if (caps.focusMode && caps.focusMode.indexOf('continuous') >= 0) {
+            await track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] });
+          } else if (track.applyConstraints) {
+            await track.applyConstraints({ advanced: [{ focusMode: { ideal: 'continuous' } }] }).catch(() => {});
+          }
+          torchSupported = !!(caps.torch);
+        } catch (e) {
+          torchSupported = false;
+        }
         $('#btnTorch').style.display = torchSupported ? 'flex' : 'none';
         if (autoMode) startAutoLoop();
         return true;
       } catch (err) {
-        console.warn('WebView camera failed, trying native:', err);
+        console.warn('WebView camera failed:', err);
+        if (err && (err.name === 'NotAllowedError' || err.name === 'SecurityError')) {
+          Core.toast('相机权限被拒绝，请在系统设置中允许本应用使用相机', 'error');
+        }
       }
     }
-    // 回退：系统相机（不支持实时预览，自动模式不可用）
+    // 回退：系统相机（不支持实时预览/自动对焦/批量，需明确告知）
     const native = await ensureNativeCamera();
     if (native) {
+      nativeMode = true;
+      const flip = $('#btnFlip'), torch = $('#btnTorch');
+      if (flip) flip.style.display = 'none';
+      if (torch) torch.style.display = 'none';
       placeholder.innerHTML = '<div style="text-align:center;padding:20px;color:#9fb0c8;line-height:1.8">'
         + '<div style="font-size:15px;font-weight:600;margin-bottom:8px">系统相机模式</div>'
-        + '点击下方「拍照」按钮<br>使用系统相机拍摄文档<br><span style="font-size:11px;opacity:.7">（此模式不支持自动识别）</span></div>';
+        + '点击下方「拍照」按钮逐页拍摄<br><span style="font-size:11px;opacity:.7">（此模式不支持自动对焦/批量检测，建议允许相机权限以启用完整功能）</span></div>';
       placeholder.style.display = 'flex';
-      Core.toast('已切换到系统相机', 'error');
+      Core.toast('已切换到系统相机（批量识别不可用）', 'error');
+      // 回退模式下若批量开着，改由用户手动逐页拍照，不自动结束
+      if (autoMode) setAutoMode(false);
       return true;
     }
     Core.toast('无法开启摄像头，请用相册导入', 'error');
@@ -401,6 +414,36 @@ const Scanner = (() => {
     updateBatchHint();
   }
 
+  /** 点击取景框对焦：把焦点设到点击处，并短暂显示对焦框 */
+  function focusAt(clientX, clientY) {
+    if (!stream || nativeMode) return;
+    const video = $('#cameraVideo');
+    const track = stream.getVideoTracks()[0];
+    if (!track || !track.applyConstraints) return;
+    const rect = video.getBoundingClientRect();
+    const x = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    const y = Math.max(0, Math.min(1, (clientY - rect.top) / rect.height));
+    // 先切回单次自动对焦触发重新对焦，再恢复连续对焦
+    (async () => {
+      try {
+        await track.applyConstraints({ advanced: [{ focusMode: 'single-shot' }] });
+        setTimeout(() => track.applyConstraints({
+          advanced: [{ focusMode: 'continuous', pointsOfInterest: [{ x, y }] }]
+        }).catch(() => {}), 120);
+      } catch (e) {
+        try { await track.applyConstraints({ advanced: [{ pointsOfInterest: [{ x, y }] }] }); } catch (e2) {}
+      }
+    })();
+    // 对焦框动画
+    const mark = document.createElement('div');
+    const size = 68;
+    mark.style.cssText = `position:absolute;width:${size}px;height:${size}px;left:${clientX - rect.left - size / 2}px;top:${clientY - rect.top - size / 2}px;border:2px solid #34d399;border-radius:8px;z-index:60;pointer-events:none;transition:opacity .5s,transform .5s`;
+    $('#cameraFrame').appendChild(mark);
+    requestAnimationFrame(() => { mark.style.transform = 'scale(.85)'; });
+    setTimeout(() => { mark.style.opacity = '0'; }, 350);
+    setTimeout(() => mark.remove(), 900);
+  }
+
   async function flipCamera() {
     if (nativeMode) return;
     facing = facing === 'environment' ? 'user' : 'environment';
@@ -478,21 +521,30 @@ const Scanner = (() => {
   }
 
   async function importFiles(fileList) {
-    const files = Array.from(fileList).filter(f => f.type.startsWith('image/'));
-    if (!files.length) return;
-    Core.toast(`正在导入 ${files.length} 张图片…`);
+    const files = Array.from(fileList).filter(f =>
+      f.type.startsWith('image/') || /\.(jpe?g|png|heic|webp)$/i.test(f.name || ''));
+    if (!files.length) { Core.toast('没有可用的图片', 'error'); return; }
+    // 多选（或连拍模式）→ 全部自动检测入队，实现「一键批量识别多页」
+    const batch = files.length > 1 || batchMode;
+    if (batch) Core.toast(`正在批量导入 ${files.length} 张图片…`);
+    let ok = 0;
     for (const file of files) {
       try {
         const canvas = await Core.fileToCanvas(file, 3000);
-        if (batchMode) {
+        if (batch) {
           processPage(canvas, Core.autoDetectCorners(canvas));
+          ok++;
         } else {
-          openCrop(canvas);
-          break; // 单张导入时逐张确认
+          openCrop(canvas); // 单张：进入裁剪确认
+          return;
         }
       } catch (e) {
-        console.error(e);
+        console.error('import image failed:', file.name, e);
       }
+    }
+    if (batch) {
+      Core.toast(`已导入 ${ok} 页${ok < files.length ? `，${files.length - ok} 张失败` : ''}`,
+        ok ? 'success' : 'error');
     }
   }
 
@@ -721,39 +773,17 @@ const Scanner = (() => {
     try { localStorage.setItem('huisao_auto', '0'); } catch (e) {}
     $('#btnFlip').onclick = flipCamera;
     $('#btnTorch').onclick = toggleTorch;
-    $('#btnGallery').onclick = async () => {
-      const native = await ensureNativeCamera();
-      if (!native) {
-        $('#galleryInput').click();
-        return;
+    // 点击取景框手动对焦（自动对焦失效时可点按目标区域补救）
+    const camFrame = $('#cameraFrame');
+    if (camFrame) camFrame.addEventListener('click', e => {
+      if (stream && !nativeMode && !(e.target.closest && e.target.closest('button'))) {
+        focusAt(e.clientX, e.clientY);
       }
-      try {
-        const photos = await native.Camera.getPhotos({
-          limit: 10,
-          quality: 100,
-          resultType: native.CameraResultType.DataUrl,
-          source: native.CameraSource.Gallery,
-          allowEditing: false,
-          correctOrientation: true
-        });
-        for (const photo of (photos.photos || [])) {
-          const img = new Image();
-          img.src = photo.dataUrl;
-          await img.decode();
-          const c = document.createElement('canvas');
-          c.width = img.naturalWidth;
-          c.height = img.naturalHeight;
-          c.getContext('2d', { willReadFrequently: true }).drawImage(img, 0, 0);
-          if (batchMode) {
-            processPage(c, Core.autoDetectCorners(c));
-          } else {
-            openCrop(c);
-            break;
-          }
-        }
-      } catch (e) {
-        if (!/cancel/i.test((e && e.message) || '')) Core.toast('读取相册失败', 'error');
-      }
+    });
+    $('#btnGallery').onclick = () => {
+      // 统一走 WebView 原生 file input：APK / 浏览器都可靠，绕过 Capacitor 插件 bridge
+      const input = $('#galleryInput');
+      if (input) input.click();
     };
     $('#btnBatch').onclick = () => {
       batchMode = !batchMode;
