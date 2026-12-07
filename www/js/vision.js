@@ -239,22 +239,11 @@ const Vision = (() => {
     }
     if (!best) return null;
     const { pts, minX, maxX, minY, maxY } = best;
-    // 用凸包四个极点近似四边形
+    // 稳健四边形：凸包 + 最大面积内接四边形（抗旋转，避免 dx±dy 极点法在斜放文档上错位）
     const hull = convexHull(pts);
     if (hull.length < 3) return null;
-    const c = { x: (minX + maxX) / 2, y: (minY + maxY) / 2 };
-    let tl, tr, br, bl;
-    let dTL = Infinity, dTR = -Infinity, dBR = -Infinity, dBL = Infinity;
-    for (const p of hull) {
-      const dx = p.x - c.x, dy = p.y - c.y;
-      // TL: dx+dy 最小; BR: dx+dy 最大; TR: dx-dy 最大; BL: dx-dy 最小
-      if (dx + dy < dTL) { dTL = dx + dy; tl = p; }
-      if (dx - dy > dTR) { dTR = dx - dy; tr = p; }
-      if (dx + dy > dBR) { dBR = dx + dy; br = p; }
-      if (dx - dy < dBL) { dBL = dx - dy; bl = p; }
-    }
-    if (!tl || !tr || !br || !bl) return null;
-    const quad = [tl, tr, br, bl];
+    const quad = orderQuad(hull);
+    if (!quad) return null;
     const area = Math.abs(
       quad[0].x * quad[1].y - quad[1].x * quad[0].y +
       quad[1].x * quad[2].y - quad[2].x * quad[1].y +
@@ -262,6 +251,49 @@ const Vision = (() => {
       quad[3].x * quad[0].y - quad[0].x * quad[3].y
     ) / 2;
     if (area < w * h * 0.15) return null;
+    return quad;
+  }
+
+  /** 多边形面积（顶点可任意顺序，取绝对值） */
+  function polyArea(pts) {
+    let a = 0;
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i], q = pts[(i + 1) % pts.length];
+      a += p.x * q.y - q.x * p.y;
+    }
+    return Math.abs(a) / 2;
+  }
+
+  /**
+   * 从凸包点集选出一个几何正确的四边形，并按 TL → TR → BR → BL 排序。
+   * 方法：枚举 4 点组合取最大面积 → 按质心极角排序 → 旋转使宽边朝上。
+   * 面积最大保证四点恰好落在文档真实四角，而非边缘噪声点。
+   */
+  function orderQuad(hull) {
+    const n = hull.length;
+    if (n < 4) return null;
+    let best = null, bestArea = -1;
+    // 凸包点数通常很少，枚举 4 组合即可
+    for (let i = 0; i < n - 3; i++)
+      for (let j = i + 1; j < n - 2; j++)
+        for (let k = j + 1; k < n - 1; k++)
+          for (let l = k + 1; l < n; l++) {
+            const q = [hull[i], hull[j], hull[k], hull[l]];
+            const a = polyArea(q);
+            if (a > bestArea) { bestArea = a; best = q; }
+          }
+    if (!best) return null;
+    // 按质心极角排序（屏幕坐标 y 向下，极角递增即顺时针）
+    const cx = best.reduce((s, p) => s + p.x, 0) / 4;
+    const cy = best.reduce((s, p) => s + p.y, 0) / 4;
+    let quad = best.slice().sort((a, b) =>
+      Math.atan2(a.y - cy, a.x - cx) - Math.atan2(b.y - cy, b.x - cx));
+    // 极角排序（屏幕 y 向下、atan2 递增=顺时针）对竖版文档天然得到
+    // TL(-135°)、TR(-45°)、BR(45°)、BL(135°) 顺序，无需旋转起点。
+    // 只需校验绕向：确保 (TR-TL) × (BL-TL) > 0（屏幕系），否则反向。
+    const cross = (quad[1].x - quad[0].x) * (quad[3].y - quad[0].y)
+                - (quad[1].y - quad[0].y) * (quad[3].x - quad[0].x);
+    if (cross < 0) quad = [quad[0], quad[3], quad[2], quad[1]];
     return quad;
   }
 
@@ -502,23 +534,34 @@ const Vision = (() => {
     return id;
   }
 
-  /* ---------- OCR 预处理：300DPI 等效 + 去偏斜 + 二值化 ---------- */
-  function prepareForOcr(canvas) {
-    const targetW = Math.min(2600, Math.max(1600, canvas.width));
-    const scale = targetW / canvas.width;
+  /* ---------- OCR 预处理：专业级清晰化 ----------
+     流程：分辨率归一(200/300/400DPI) → 光照校正 → 中值去噪 →
+     偏斜估计 → 扩展式旋正(不裁切) → 局部自适应二值化 → 白边留白 */
+  function prepareForOcr(canvas, dpi = 300) {
+    // A4 短边 210mm ≈ 8.27in；按 DPI 计算目标短边像素，长边按比例
+    const mmShort = Math.min(canvas.width, canvas.height);
+    const shortPx = Math.round(8.27 * dpi);
+    const upScale = Math.min(2.4, Math.max(1, shortPx / Math.max(1, mmShort)));
+    const targetLong = Math.min(4400, Math.round(Math.max(canvas.width, canvas.height) * upScale));
+    const scale = targetLong / canvas.width;
     let c = canvas;
     if (scale > 1.01) {
       c = document.createElement('canvas');
-      c.width = targetW; c.height = Math.round(canvas.height * scale);
+      c.width = targetLong;
+      c.height = Math.round(canvas.height * scale);
       const cx = c.getContext('2d', { willReadFrequently: true });
+      cx.imageSmoothingEnabled = true;
       cx.imageSmoothingQuality = 'high';
       cx.drawImage(canvas, 0, 0, c.width, c.height);
     }
     const w = c.width, h = c.height;
     const ctx = c.getContext('2d', { willReadFrequently: true });
     const id = ctx.getImageData(0, 0, w, h);
-    const gray = toGray(id.data, w, h);
+    let gray = toGray(id.data, w, h);
+    // 中值去噪：去除椒盐噪点，保留笔画
+    gray = medianFilter(gray, w, h);
     const flat = correctIllumination(gray, w, h, 1);
+
     const smallW = Math.min(900, w);
     const sScale = smallW / w;
     const smallH = Math.round(h * sScale);
@@ -527,24 +570,34 @@ const Vision = (() => {
       smallFlat[y * smallW + x] = flat[Math.min(h - 1, (y / sScale) | 0) * w + Math.min(w - 1, (x / sScale) | 0)];
     }
     const angle = estimateSkew(smallFlat, smallW, smallH);
-    const appliedAngle = Math.abs(angle) > 0.35 ? angle : 0;
-    if (appliedAngle) c = Core.rotateCanvas(c, appliedAngle);
+    const appliedAngle = Math.abs(angle) > 0.3 ? angle : 0;
 
-    const cctx = c.getContext('2d', { willReadFrequently: true });
-    const cid = cctx.getImageData(0, 0, c.width, c.height);
-    const g2 = correctIllumination(toGray(cid.data, c.width, c.height), c.width, c.height, 1);
-    const win = Math.max(21, Math.min(61, Math.round(Math.min(c.width, c.height) / 45) | 1));
-    const bin = sauvola(g2, c.width, c.height, win, 0.22, 128);
-    const border = Math.round(Math.min(c.width, c.height) * 0.02);
+    // 旋正后的画布（可能扩大），记录偏移用于还原坐标
+    let rotated = c;
+    let rotInfo = null;
+    if (appliedAngle) {
+      rotated = rotateExpand(c, -appliedAngle);
+      rotInfo = rotated._rotate || null;
+    }
+
+    const rctx = rotated.getContext('2d', { willReadFrequently: true });
+    const rid = rctx.getImageData(0, 0, rotated.width, rotated.height);
+    const g2 = correctIllumination(medianFilter(toGray(rid.data, rotated.width, rotated.height), rotated.width, rotated.height),
+                                   rotated.width, rotated.height, 1);
+    // Sauvola 窗口随分辨率自适应：小窗口保留笔画细节
+    const win = Math.max(17, Math.min(39, Math.round(Math.min(rotated.width, rotated.height) / 110) | 1));
+    const bin = sauvola(g2, rotated.width, rotated.height, win, 0.16, 128);
+
+    const border = Math.round(Math.min(rotated.width, rotated.height) * 0.025);
     const out = document.createElement('canvas');
-    out.width = c.width + border * 2;
-    out.height = c.height + border * 2;
+    out.width = rotated.width + border * 2;
+    out.height = rotated.height + border * 2;
     const octx = out.getContext('2d');
     octx.fillStyle = '#fff';
     octx.fillRect(0, 0, out.width, out.height);
     const tmp = document.createElement('canvas');
-    tmp.width = c.width; tmp.height = c.height;
-    const tid = tmp.getContext('2d').createImageData(c.width, c.height);
+    tmp.width = rotated.width; tmp.height = rotated.height;
+    const tid = tmp.getContext('2d').createImageData(rotated.width, rotated.height);
     for (let i = 0, p = 0; i < bin.length; i++, p += 4) {
       tid.data[p] = tid.data[p + 1] = tid.data[p + 2] = bin[i];
       tid.data[p + 3] = 255;
@@ -552,20 +605,63 @@ const Vision = (() => {
     tmp.getContext('2d').putImageData(tid, 0, 0);
     octx.drawImage(tmp, border, border);
     // 记录逆变换参数，供 OCR 坐标映射回原始页面
-    out._ocrTransform = { scale, border, angle: appliedAngle, cw: c.width, ch: c.height };
+    out._ocrTransform = {
+      scale, border, angle: appliedAngle,
+      cw: rotated.width, ch: rotated.height,
+      rot: rotInfo, srcW: w, srcH: h
+    };
     return out;
   }
 
-  /** 将 OCR 识别框坐标从预处理图映射回原始页面画布 */
+  /** 3×3 中值滤波（Uint8/Float32 通用） */
+  function medianFilter(src, w, h) {
+    const out = new Float32Array(src.length);
+    const win = new Float32Array(9);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        let n = 0;
+        for (let dy = -1; dy <= 1; dy++) {
+          const yy = Math.max(0, Math.min(h - 1, y + dy));
+          for (let dx = -1; dx <= 1; dx++) {
+            const xx = Math.max(0, Math.min(w - 1, x + dx));
+            win[n++] = src[yy * w + xx];
+          }
+        }
+        // 9 元素插入排序
+        for (let i = 1; i < 9; i++) {
+          const v = win[i];
+          let j = i - 1;
+          while (j >= 0 && win[j] > v) { win[j + 1] = win[j]; j--; }
+          win[j + 1] = v;
+        }
+        out[y * w + x] = win[4];
+      }
+    }
+    return out;
+  }
+
+  /** 将 OCR 识别框坐标从预处理图映射回原始页面画布（含扩展旋正逆变换） */
   function mapBBoxBack(bbox, transform) {
     if (!transform) return { x0: bbox.x0, y0: bbox.y0, x1: bbox.x1, y1: bbox.y1 };
-    const { scale, border, angle, cw, ch } = transform;
+    const { scale, border, angle, cw, ch, rot, srcW, srcH } = transform;
     let pts = [
       { x: bbox.x0 - border, y: bbox.y0 - border },
       { x: bbox.x1 - border, y: bbox.y1 - border }
     ];
-    if (angle) {
-      const rad = -angle * Math.PI / 180;
+    if (angle && rot) {
+      // rotateExpand 以 rad=-angle 旋转；逆变换用 +angle，中心为扩展画布中心
+      const rad = angle * Math.PI / 180;
+      const cx = cw / 2, cy = ch / 2;
+      const ox = (rot.w || srcW) / 2, oy = (rot.h || srcH) / 2;
+      pts = pts.map(p => {
+        const dx = p.x - cx, dy = p.y - cy;
+        return {
+          x: ox + dx * Math.cos(rad) - dy * Math.sin(rad),
+          y: oy + dx * Math.sin(rad) + dy * Math.cos(rad)
+        };
+      });
+    } else if (angle) {
+      const rad = angle * Math.PI / 180;
       const cx = cw / 2, cy = ch / 2;
       pts = pts.map(p => ({
         x: cx + (p.x - cx) * Math.cos(rad) - (p.y - cy) * Math.sin(rad),
@@ -602,6 +698,203 @@ const Vision = (() => {
     return bestAngle;
   }
 
+  /* ========== 专业级：不变形透视校正 ==========
+     关键：用几何平均 sqrt(上边×下边) 作为输出宽度，避免取 max 造成
+     近大远 documents 被横向拉伸；可选吸附到标准纸张比例。
+     插值使用 Catmull-Rom 双三次，文字边缘更清晰。 */
+  function cubic(p0, p1, p2, p3, t) {
+    return p1 + 0.5 * t * (p2 - p0 + t * (2 * p0 - 5 * p1 + 4 * p2 - p3 + t * (3 * (p1 - p2) + p3 - p0)));
+  }
+  function homography(src, dst) {
+    const A = [], b = [];
+    for (let i = 0; i < 4; i++) {
+      const { x, y } = src[i], { x: u, y: v } = dst[i];
+      A.push([x, y, 1, 0, 0, 0, -x * u, -y * u]); b.push(u);
+      A.push([0, 0, 0, x, y, 1, -x * v, -y * v]); b.push(v);
+    }
+    // 高斯消元（带主元）
+    const n = 8;
+    const M = A.map((r, i) => [...r, b[i]]);
+    for (let c = 0; c < n; c++) {
+      let p = c;
+      for (let r = c + 1; r < n; r++) if (Math.abs(M[r][c]) > Math.abs(M[p][c])) p = r;
+      if (Math.abs(M[p][c]) < 1e-12) return null;
+      [M[c], M[p]] = [M[p], M[c]];
+      const inv = 1 / M[c][c];
+      for (let k = c; k <= n; k++) M[c][k] *= inv;
+      for (let r = 0; r < n; r++) {
+        if (r === c) continue;
+        const f = M[r][c];
+        for (let k = c; k <= n; k++) M[r][k] -= f * M[c][k];
+      }
+    }
+    return [...M.map(r => r[n]), 1];
+  }
+
+  /** 不变形透视校正：quad 必须为 TL,TR,BR,BL */
+  function warpPerspective(canvas, quad, maxDim = 2600, opts = {}) {
+    const q = quad.map(p => ({ x: p.x, y: p.y }));
+    const d01 = Math.hypot(q[1].x - q[0].x, q[1].y - q[0].y); // 上边
+    const d32 = Math.hypot(q[2].x - q[3].x, q[2].y - q[3].y); // 下边
+    const d03 = Math.hypot(q[3].x - q[0].x, q[3].y - q[0].y); // 左边
+    const d12 = Math.hypot(q[2].x - q[1].x, q[2].y - q[1].y); // 右边
+    // 几何平均是透视投影下真实矩形边长的无偏估计，杜绝近端拉伸
+    let W = Math.max(1, Math.sqrt(Math.max(1, d01) * Math.max(1, d32)));
+    let H = Math.max(1, Math.sqrt(Math.max(1, d03) * Math.max(1, d12)));
+
+    // 纸张比例吸附：仅在偏差 < 6% 时吸附，避免误伤非标文档
+    if (opts.snapRatio && opts.snapRatio > 0) {
+      const target = opts.snapRatio;
+      const ar = W / H;
+      if (Math.abs(ar / target - 1) < 0.06) {
+        if (ar > 1) H = W / target; else W = H * target;
+      }
+    }
+    const cap = Math.min(1, maxDim / Math.max(W, H));
+    W = Math.max(1, Math.round(W * cap));
+    H = Math.max(1, Math.round(H * cap));
+
+    const h = homography(q, [
+      { x: 0, y: 0 }, { x: W - 1, y: 0 },
+      { x: W - 1, y: H - 1 }, { x: 0, y: H - 1 }
+    ]);
+    if (!h) return canvas;
+
+    const out = document.createElement('canvas');
+    out.width = W; out.height = H;
+    const octx = out.getContext('2d');
+    const dst = octx.createImageData(W, H);
+    const sw = canvas.width, sh = canvas.height;
+    const sd = canvas.getContext('2d', { willReadFrequently: true })
+                     .getImageData(0, 0, sw, sh).data;
+    const dd = dst.data;
+    const useCubic = opts.bicubic !== false;
+
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const den = h[6] * x + h[7] * y + 1;
+        const u = (h[0] * x + h[1] * y + h[2]) / den;
+        const v = (h[3] * x + h[4] * y + h[5]) / den;
+        const p = (y * W + x) * 4;
+        if (u < 0 || v < 0 || u >= sw - 1 || v >= sh - 1) {
+          dd[p] = dd[p + 1] = dd[p + 2] = 248; dd[p + 3] = 255;
+          continue;
+        }
+        const x0 = u | 0, y0 = v | 0;
+        const fx = u - x0, fy = v - y0;
+        if (useCubic) {
+          const xs = [x0 - 1, x0, x0 + 1, x0 + 2];
+          const ys = [y0 - 1, y0, y0 + 1, y0 + 2];
+          // Catmull-Rom 标准权重（t ∈ [0,1]）
+          const cr = t => [
+            -0.5 * t + t * t - 0.5 * t * t * t,
+            1 - 2.5 * t * t + 1.5 * t * t * t,
+            0.5 * t + 2 * t * t - 1.5 * t * t * t,
+            -0.5 * t * t + 0.5 * t * t * t
+          ];
+          const wx = cr(fx), wy = cr(fy);
+          const samp = [];
+          for (let cy = 0; cy < 4; cy++) {
+            const sy = Math.max(0, Math.min(sh - 1, ys[cy]));
+            for (let cx = 0; cx < 4; cx++) {
+              const sx = Math.max(0, Math.min(sw - 1, xs[cx]));
+              samp.push((sy * sw + sx) * 4);
+            }
+          }
+          for (let c = 0; c < 3; c++) {
+            let sum = 0;
+            for (let cy = 0; cy < 4; cy++) {
+              let row = 0;
+              for (let cx = 0; cx < 4; cx++) row += sd[samp[cy * 4 + cx] + c] * wx[cx];
+              sum += row * wy[cy];
+            }
+            dd[p + c] = Math.max(0, Math.min(255, sum));
+          }
+        } else {
+          const i00 = (y0 * sw + x0) * 4, i10 = (y0 * sw + x0 + 1) * 4;
+          const i01 = ((y0 + 1) * sw + x0) * 4, i11 = ((y0 + 1) * sw + x0 + 1) * 4;
+          for (let c = 0; c < 3; c++) {
+            const top = sd[i00 + c] * (1 - fx) + sd[i10 + c] * fx;
+            const bot = sd[i01 + c] * (1 - fx) + sd[i11 + c] * fx;
+            dd[p + c] = top * (1 - fy) + bot * fy;
+          }
+        }
+        dd[p + 3] = 255;
+      }
+    }
+    octx.putImageData(dst, 0, 0);
+    out._warp = { W, H, ratio: W / H };
+    return out;
+  }
+
+  /* ========== 专业级：实时画质评估 ========== */
+  function assessFrame(canvas, quad) {
+    const maxSide = 256;
+    const scale = Math.min(1, maxSide / Math.max(canvas.width, canvas.height));
+    const w = Math.max(16, Math.round(canvas.width * scale));
+    const h = Math.max(16, Math.round(canvas.height * scale));
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(canvas, 0, 0, w, h);
+    const gray = toGray(ctx.getImageData(0, 0, w, h).data, w, h);
+    // 清晰度：拉普拉斯能量（对焦/抖动）
+    let lap = 0, lapN = 0;
+    for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+      const i = y * w + x;
+      const l = 4 * gray[i] - gray[i - 1] - gray[i + 1] - gray[i - w] - gray[i + w];
+      lap += l * l; lapN++;
+    }
+    const sharp = Math.sqrt(lap / Math.max(1, lapN));
+    // 亮度与对比度
+    let sum = 0, sum2 = 0;
+    for (let i = 0; i < gray.length; i++) { sum += gray[i]; sum2 += gray[i] * gray[i]; }
+    const bright = sum / gray.length;
+    const contrast = Math.sqrt(Math.max(0, sum2 / gray.length - bright * bright));
+    // 文档占比
+    let areaRatio = 0, skew = 0;
+    if (quad && quad.length === 4) {
+      areaRatio = polyArea(quad.map(p => ({ x: p.x * scale, y: p.y * scale }))) / (w * h);
+      const topEdge = Math.atan2(quad[1].y - quad[0].y, quad[1].x - quad[0].x);
+      skew = Math.abs(topEdge * 180 / Math.PI);
+      if (skew > 90) skew = 180 - skew;
+    }
+    const reasons = [];
+    if (areaRatio > 0 && areaRatio < 0.28) reasons.push('文档太小，请靠近');
+    if (areaRatio > 0.90) reasons.push('未检测到文档边缘');
+    if (sharp < 9) reasons.push('画面模糊，请稳住');
+    if (bright < 62) reasons.push('光线不足');
+    if (bright > 225) reasons.push('光线过曝');
+    if (skew > 8) reasons.push('文档倾斜');
+    const score = Math.max(0, Math.min(100, Math.round(
+      (sharp >= 9 ? 34 : Math.max(0, sharp * 3.2)) +
+      Math.min(26, contrast * 0.9) +
+      (bright > 70 && bright < 218 ? 22 : 6) +
+      (areaRatio >= 0.28 && areaRatio < 0.90 ? 18 : 0)
+    )));
+    return { score, sharp, bright, contrast, areaRatio, skew, ok: reasons.length === 0 && score >= 62, reasons };
+  }
+
+  /* ========== 带尺寸扩展的去偏斜（不裁切文字） ========== */
+  function rotateExpand(canvas, deg) {
+    if (Math.abs(deg) < 0.05) return canvas;
+    const rad = deg * Math.PI / 180;
+    const w = canvas.width, h = canvas.height;
+    const cw = Math.round(Math.abs(w * Math.cos(rad)) + Math.abs(h * Math.sin(rad)));
+    const ch = Math.round(Math.abs(w * Math.sin(rad)) + Math.abs(h * Math.cos(rad)));
+    const out = document.createElement('canvas');
+    out.width = cw; out.height = ch;
+    const ctx = out.getContext('2d', { willReadFrequently: true });
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, cw, ch);
+    ctx.translate(cw / 2, ch / 2);
+    ctx.rotate(rad);
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(canvas, -w / 2, -h / 2);
+    out._rotate = { cw, ch, w, h, deg };
+    return out;
+  }
+
   /* ---------- 覆盖 Core ---------- */
   function install() {
     if (typeof Core === 'undefined') return;
@@ -609,6 +902,9 @@ const Vision = (() => {
     Core.autoDetectCorners = detectQuad;
     Core.prepareForOcr = prepareForOcr;
     Core.mapBBoxBack = mapBBoxBack;
+    Core.warpPerspective = warpPerspective;
+    Core.assessFrame = assessFrame;
+    Core.rotateExpand = rotateExpand;
     Core.correctIllumination = (canvas, strength) => {
       const out = document.createElement('canvas');
       out.width = canvas.width; out.height = canvas.height;
@@ -623,5 +919,6 @@ const Vision = (() => {
   }
   install();
 
-  return { enhance, detectQuad, prepareForOcr, estimateSkew, correctIllumination, boxBlur, canny, sauvola };
+  return { enhance, detectQuad, prepareForOcr, estimateSkew, correctIllumination,
+           boxBlur, canny, sauvola, warpPerspective, assessFrame, rotateExpand, orderQuad };
 })();

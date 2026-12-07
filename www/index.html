@@ -63,15 +63,26 @@
         <div class="viewfinder" aria-hidden="true">
           <i class="vf tl"></i><i class="vf tr"></i><i class="vf bl"></i><i class="vf br"></i>
         </div>
+        <canvas id="detectOverlay" aria-hidden="true"></canvas>
+        <div class="quality-badge" id="qualityBadge" hidden>
+          <span class="q-dot"></span><span id="qualityText">检测中…</span>
+        </div>
+        <div class="auto-countdown" id="autoCountdown" hidden></div>
         <div class="camera-topbar">
-          <button class="cam-chip" id="btnTorch" title="闪光灯">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 2H9v7l-3 5h12l-3-5zM12 18v4"/></svg>
-            <span>闪光</span>
+          <button class="cam-chip" id="btnAuto" title="自动识别拍照">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v4M12 18v4M4.9 4.9l2.8 2.8M16.3 16.3l2.8 2.8M2 12h4M18 12h4M4.9 19.1l2.8-2.8M16.3 7.7l2.8-2.8"/><circle cx="12" cy="12" r="3"/></svg>
+            <span>自动</span>
           </button>
-          <button class="cam-chip" id="btnFlip" title="切换摄像头">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 0 1 15-6.7L21 8M21 3v5h-5M21 12a9 9 0 0 1-15 6.7L3 16M3 21v-5h5"/></svg>
-            <span>翻转</span>
-          </button>
+          <div style="display:flex;gap:6px">
+            <button class="cam-chip" id="btnTorch" title="闪光灯">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 2H9v7l-3 5h12l-3-5zM12 18v4"/></svg>
+              <span>闪光</span>
+            </button>
+            <button class="cam-chip" id="btnFlip" title="切换摄像头">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 0 1 15-6.7L21 8M21 3v5h-5M21 12a9 9 0 0 1-15 6.7L3 16M3 21v-5h5"/></svg>
+              <span>翻转</span>
+            </button>
+          </div>
         </div>
         <div class="camera-hint" id="cameraHint">将文档放入框内，保持光线充足</div>
       </div>

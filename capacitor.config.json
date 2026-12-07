@@ -1,6 +1,6 @@
 {
   "appId": "com.huisao.pdf",
-  "appName": "慧扫PDF",
+  "appName": "慧扫PDF Pro",
   "webDir": "www",
   "android": {
     "allowMixedContent": false,

@@ -73,7 +73,7 @@ const App = (() => {
       for (let i = 0; i < total; i++) {
         setOcrProgress(66, `正在预处理第 ${i + 1} / ${total} 页…`);
         const ocrImage = Core.prepareForOcr
-          ? Core.prepareForOcr(pages[i].canvas)
+          ? Core.prepareForOcr(pages[i].canvas, APP_STATE.dpi || 300)
           : pages[i].canvas;
         setOcrProgress(68, `正在识别第 ${i + 1} / ${total} 页…`);
         const { data } = await ocrWorker.recognize(ocrImage, {}, { text: true, blocks: true });
