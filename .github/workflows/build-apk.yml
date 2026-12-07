@@ -53,9 +53,9 @@ jobs:
         run: |
           APK=$(find android/app/build/outputs/apk/debug -name '*.apk' | head -n 1)
           ls -lh "$APK"
-          cp "$APK" huisao-pdf-v1.1.0.apk
-          gh release delete v1.1.0 -y || true
-          gh release create v1.1.0 \
-            --title "慧扫PDF Pro v1.1.0" \
-            --notes "专业办公级扫描：自动识别拍照（实时画质检测+稳定判定+自动快门）、不变形透视校正（几何平均边长+Catmull-Rom双三次插值+纸张比例吸附）、300/400DPI 高清晰 OCR、画质评分、中英印尼三语识别、可搜索文字层。" \
-            huisao-pdf-v1.1.0.apk
+          cp "$APK" huisao-pdf-v1.2.0.apk
+          gh release delete v1.2.0 -y || true
+          gh release create v1.2.0 \
+            --title "慧扫PDF Batch v1.2.0" \
+            --notes "一键批量识别多页：按一次「批量」自动逐页拍摄，翻页检测自动继续，空闲或达到设定页数后自动批量 OCR 并生成可搜索 PDF。保留不变形透视校正、300/400DPI 高清晰 OCR、画质评分与中英印尼三语识别。" \
+            huisao-pdf-v1.2.0.apk
