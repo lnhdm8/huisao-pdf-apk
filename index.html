@@ -69,9 +69,9 @@
         </div>
         <div class="auto-countdown" id="autoCountdown" hidden></div>
         <div class="camera-topbar">
-          <button class="cam-chip" id="btnAuto" title="自动识别拍照">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v4M12 18v4M4.9 4.9l2.8 2.8M16.3 16.3l2.8 2.8M2 12h4M18 12h4M4.9 19.1l2.8-2.8M16.3 7.7l2.8-2.8"/><circle cx="12" cy="12" r="3"/></svg>
-            <span>自动</span>
+          <button class="cam-chip" id="btnAuto" title="一键批量识别多页：自动拍摄，翻页继续，结束自动 OCR">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="6" width="12" height="14" rx="2"/><path d="M8 3h9a2 2 0 0 1 2 2v12M8 11h5M8 15h4"/></svg>
+            <span>批量</span>
           </button>
           <div style="display:flex;gap:6px">
             <button class="cam-chip" id="btnTorch" title="闪光灯">
@@ -84,7 +84,7 @@
             </button>
           </div>
         </div>
-        <div class="camera-hint" id="cameraHint">将文档放入框内，保持光线充足</div>
+        <div class="camera-hint" id="cameraHint">点「批量」一键识别多页：自动拍摄，翻页继续</div>
       </div>
 
       <!-- 拍照控制 -->
@@ -125,7 +125,14 @@
       <div class="ocr-settings" id="ocrSettings">
         <div class="engine-badge">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l2.4 6.6L21 11l-6.6 2.4L12 20l-2.4-6.6L3 11l6.6-2.4z"/></svg>
-          <span>精准引擎：Canny 边缘 + Sauvola 二值化 + 透视校正 + 自动去偏斜</span>
+          <span>批量引擎：自动翻页检测 + 透视校正 + Sauvola 二值化 + 多页 OCR</span>
+        </div>
+        <div class="setting-row">
+          <div class="setting-label">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="6" width="12" height="14" rx="2"/><path d="M8 3h9a2 2 0 0 1 2 2v12"/></svg>
+            <span>批量页数</span>
+          </div>
+          <button class="text-btn" id="btnBatchTarget">不限页数</button>
         </div>
         <div class="setting-row">
           <div class="setting-label">
