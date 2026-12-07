@@ -58,9 +58,9 @@ jobs:
         run: |
           APK=$(find android/app/build/outputs/apk/debug -name '*.apk' | head -n 1)
           ls -lh "$APK"
-          cp "$APK" huisao-pdf-v1.4.0.apk
-          gh release delete v1.4.0 -y || true
-          gh release create v1.4.0 \
-            --title "慧扫PDF Pro v1.4.0" \
-            --notes "手机端交互优化：裁剪弹窗的「确定」改为底部全宽大按钮（56px，落在拇指可及区），「退出」改为带文字的大按钮（46px）避免误触；旋转/自动检测工具按钮加大到 64×59px；全局图标按钮提升到 44px 触控标准。沿用 v1.3.1 固定签名，可直接覆盖安装无需卸载。功能：一键批量多页扫描、相册多选导入、连续自动对焦、不变形透视校正、300/400DPI OCR、中英印尼三语识别。" \
-            huisao-pdf-v1.4.0.apk
+          cp "$APK" huisao-pdf-v1.5.0.apk
+          gh release delete v1.5.0 -y || true
+          gh release create v1.5.0 \
+            --title "慧扫PDF Pro v1.5.0" \
+            --notes "修复两处手机端体验：①「调整边界」界面的「返回 / 确定」改为并排一对大按钮（58px 高、18px 字），整体抬离屏幕底部系统手势区，工具按钮与提示文字同步放大；②恢复缺失的「自动识别拍照」功能——相机顶部新增醒目的「自动拍照」入口，对准文档、识别到稳定清晰的画面即自动拍一页并完成透视校正+增强入队，拍完自动停止，与「批量」多页模式互斥但并存。沿用固定签名，可直接覆盖安装无需卸载。其它功能：一键批量多页扫描、相册多选导入、连续自动对焦、不变形透视校正、300/400DPI OCR、中英印尼三语识别。" \
+            huisao-pdf-v1.5.0.apk

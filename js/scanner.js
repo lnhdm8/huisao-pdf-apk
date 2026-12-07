@@ -30,6 +30,7 @@ const Scanner = (() => {
   let torchOn = false;
   let batchMode = false;
   let autoMode = false;          // 批量识别模式（一键批量拍多页 + OCR）
+  let autoShotMode = false;      // 单页自动识别拍照模式（识别清晰即拍一张）
   let autoLoopId = null;
   let autoBusy = false;          // 拍照/处理后短暂锁定
   let stableFrames = 0;          // 连续稳定帧计数
@@ -96,7 +97,7 @@ const Scanner = (() => {
           torchSupported = false;
         }
         $('#btnTorch').style.display = torchSupported ? 'flex' : 'none';
-        if (autoMode) startAutoLoop();
+        if (autoMode || autoShotMode) startAutoLoop();
         return true;
       } catch (err) {
         console.warn('WebView camera failed:', err);
@@ -116,9 +117,10 @@ const Scanner = (() => {
         + '<div style="font-size:15px;font-weight:600;margin-bottom:8px">系统相机模式</div>'
         + '点击下方「拍照」按钮逐页拍摄<br><span style="font-size:11px;opacity:.7">（此模式不支持自动对焦/批量检测，建议允许相机权限以启用完整功能）</span></div>';
       placeholder.style.display = 'flex';
-      Core.toast('已切换到系统相机（批量识别不可用）', 'error');
-      // 回退模式下若批量开着，改由用户手动逐页拍照，不自动结束
+      Core.toast('已切换到系统相机（自动识别/批量不可用）', 'error');
+      // 回退模式下若自动模式开着，改由用户手动逐页拍照，不自动结束
       if (autoMode) setAutoMode(false);
+      if (autoShotMode) setAutoShot(false);
       return true;
     }
     Core.toast('无法开启摄像头，请用相册导入', 'error');
@@ -179,7 +181,11 @@ const Scanner = (() => {
   function updateBatchHint() {
     const hint = $('#cameraHint');
     if (!hint) return;
-    if (!autoMode) { hint.textContent = '将文档放入框内，保持光线充足'; return; }
+    if (autoShotMode) {
+      hint.textContent = '自动拍照中 · 对准文档保持平稳，识别清晰后自动拍摄一页';
+      return;
+    }
+    if (!autoMode) { hint.textContent = '点「自动拍照」对准文档自动识别拍摄，或点「批量」连拍多页'; return; }
     if (batchWaitingTurn) {
       hint.textContent = `已拍 ${batchLabel()} 页 · 请翻到下一页（15 秒无操作将自动识别）`;
     } else {
@@ -187,16 +193,58 @@ const Scanner = (() => {
     }
   }
 
-  function setAutoMode(on) {
-    autoMode = !!on;
+  /* 单页自动识别拍照：复用实时检测循环，识别到稳定的清晰文档即自动拍一张 */
+  function setAutoShot(on, silent) {
+    autoShotMode = !!on;
+    const btn = $('#btnAutoShot');
+    if (btn) {
+      btn.classList.toggle('active', autoShotMode);
+      const label = btn.querySelector('span');
+      if (label) label.textContent = autoShotMode ? '停止' : '自动拍照';
+    }
+    const badge = $('#qualityBadge');
+    if (badge) badge.hidden = !(autoShotMode || autoMode);
+    if (autoShotMode) {
+      // 与批量互斥：开启自动拍照先 quietly 关掉批量（不触发批量 OCR 收尾）
+      if (autoMode) { autoMode = false; syncAutoBtn(); }
+      batchWaitingTurn = false;
+      stableFrames = 0; lastQuadNorm = null;
+      autoCooldownUntil = 0;
+      if (!stream) {
+        startCamera().then(ok => {
+          if (ok && autoShotMode) startAutoLoop();
+          else if (!ok && autoShotMode) setAutoShot(false, true);
+        });
+      } else {
+        startAutoLoop();
+      }
+      if (!silent) Core.toast('自动拍照已开启：对准文档，识别清晰后自动拍摄一页');
+    } else {
+      if (!autoMode) stopAuto();
+      const cd = $('#autoCountdown'); if (cd) cd.hidden = true;
+      if (badge && !autoMode) badge.hidden = true;
+      if (!silent) Core.toast('自动拍照已关闭');
+    }
+    updateBatchHint();
+    try { localStorage.setItem('huisao_autoshot', autoShotMode ? '1' : '0'); } catch (e) {}
+  }
+
+  function syncAutoBtn() {
     const btn = $('#btnAuto');
     if (btn) {
       btn.classList.toggle('active', autoMode);
       const label = btn.querySelector('span');
       if (label) label.textContent = autoMode ? '停止' : '批量';
     }
+  }
+
+  function setAutoMode(on) {
+    autoMode = !!on;
+    // 与自动拍照互斥：开启批量先 quietly 关掉自动拍照
+    if (autoMode && autoShotMode) { autoShotMode = false; syncAutoShotBtn(); }
+    syncAutoBtn();
     const badge = $('#qualityBadge');
-    if (badge) badge.hidden = !autoMode;
+    if (badge) badge.hidden = !(autoMode || autoShotMode);
     if (autoMode) {
       batchStartCount = queue.length;
       batchWaitingTurn = false;
@@ -216,10 +264,19 @@ const Scanner = (() => {
       }
       Core.toast('批量识别已启动：逐页自动拍摄，翻页后继续');
     } else {
-      stopAuto();
+      if (!autoShotMode) stopAuto();
     }
     updateBatchHint();
     try { localStorage.setItem('huisao_auto', autoMode ? '1' : '0'); } catch (e) {}
+  }
+
+  function syncAutoShotBtn() {
+    const btn = $('#btnAutoShot');
+    if (btn) {
+      btn.classList.toggle('active', autoShotMode);
+      const label = btn.querySelector('span');
+      if (label) label.textContent = autoShotMode ? '停止' : '自动拍照';
+    }
   }
 
   function startAutoLoop() {
@@ -261,10 +318,10 @@ const Scanner = (() => {
   }
 
   function autoTick() {
-    if (!autoMode || autoBusy) return;
+    if ((!autoMode && !autoShotMode) || autoBusy) return;
 
-    // 等待翻页阶段：检测画面变化，变化持续 3 帧认为换了新页
-    if (batchWaitingTurn) {
+    // 等待翻页阶段：检测画面变化，变化持续 3 帧认为换了新页（仅批量模式）
+    if (autoMode && batchWaitingTurn) {
       if (Date.now() < autoCooldownUntil) return;
       const video = $('#cameraVideo');
       if (!stream || video.readyState < 2 || !video.videoWidth) return;
@@ -315,8 +372,10 @@ const Scanner = (() => {
     if (badge && quality) {
       badge.hidden = false;
       badge.className = 'quality-badge ' + (quality.ok ? 'good' : quality.score >= 45 ? 'warn' : 'bad');
-      qt.textContent = quality.ok ? `画质 ${quality.score} · 即将拍摄第 ${queue.length - batchStartCount + 1} 页`
-        : (quality.reasons[0] || `画质 ${quality.score}`);
+      const okText = autoShotMode
+        ? `画质 ${quality.score} · 识别清晰，即将自动拍摄`
+        : `画质 ${quality.score} · 即将拍摄第 ${queue.length - batchStartCount + 1} 页`;
+      qt.textContent = quality.ok ? okText : (quality.reasons[0] || `画质 ${quality.score}`);
     }
 
     // 稳定性判断：四角归一化后位移小
@@ -342,11 +401,12 @@ const Scanner = (() => {
         if (stableFrames >= 11) {
           autoBusy = true;
           if (cd) cd.hidden = true;
-          autoCapture(quad);
+          if (autoShotMode) autoShotCapture(quad);
+          else autoCapture(quad);
           setTimeout(() => { autoBusy = false; }, 900);
         }
-        // 达到目标页数自动结束
-        if (targetPages && queue.length - batchStartCount >= targetPages) {
+        // 达到目标页数自动结束（仅批量模式）
+        if (autoMode && targetPages && queue.length - batchStartCount >= targetPages) {
           setTimeout(() => finishBatch('target'), 500);
         }
       }
@@ -412,6 +472,23 @@ const Scanner = (() => {
     autoCooldownUntil = Date.now() + 1200;
     stableFrames = 0; lastQuadNorm = null;
     updateBatchHint();
+  }
+
+  /** 单页自动识别拍照：抓全分辨率帧 → 自动透视校正+增强 → 入队 → 自动关闭模式 */
+  function autoShotCapture(quad) {
+    const video = $('#cameraVideo');
+    const c = document.createElement('canvas');
+    c.width = video.videoWidth; c.height = video.videoHeight;
+    c.getContext('2d', { willReadFrequently: true }).drawImage(video, 0, 0);
+    const fullQuad = quad && quad.every(p => p.x <= 1 && p.y <= 1)
+      ? quad.map(p => ({ x: p.x * c.width, y: p.y * c.height })) : quad;
+    flash();
+    if (navigator.vibrate) navigator.vibrate(45);
+    // 与手动拍照一致：自动识别边界 → 透视校正 → 图像增强 → 加入页面队列
+    processPage(c, fullQuad || Core.fullFrame(c.width, c.height));
+    // 拍完一张即自动停止，避免对着同一页重复拍摄
+    setAutoShot(false, true);
+    Core.toast('已自动识别并拍摄 1 页，继续对准下一页可再次开启', 'success');
   }
 
   /** 点击取景框对焦：把焦点设到点击处，并短暂显示对焦框 */
@@ -762,6 +839,10 @@ const Scanner = (() => {
 
     $('#btnStartCamera').onclick = startCamera;
     $('#btnCapture').onclick = capture;
+    $('#btnAutoShot').onclick = () => {
+      // 自动拍照：对准文档、识别清晰后自动拍一张
+      setAutoShot(!autoShotMode);
+    };
     $('#btnAuto').onclick = () => {
       if (autoMode) {
         // 批量进行中再次点击 = 立即结束并识别已拍页面
@@ -770,7 +851,10 @@ const Scanner = (() => {
         setAutoMode(true);
       }
     };
-    try { localStorage.setItem('huisao_auto', '0'); } catch (e) {}
+    try {
+      localStorage.setItem('huisao_auto', '0');
+      localStorage.setItem('huisao_autoshot', '0');
+    } catch (e) {}
     $('#btnFlip').onclick = flipCamera;
     $('#btnTorch').onclick = toggleTorch;
     // 点击取景框手动对焦（自动对焦失效时可点按目标区域补救）

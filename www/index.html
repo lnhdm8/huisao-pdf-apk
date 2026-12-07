@@ -69,11 +69,17 @@
         </div>
         <div class="auto-countdown" id="autoCountdown" hidden></div>
         <div class="camera-topbar">
-          <button class="cam-chip" id="btnAuto" title="一键批量识别多页：自动拍摄，翻页继续，结束自动 OCR">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="6" width="12" height="14" rx="2"/><path d="M8 3h9a2 2 0 0 1 2 2v12M8 11h5M8 15h4"/></svg>
-            <span>批量</span>
-          </button>
-          <div style="display:flex;gap:6px">
+          <div class="cam-left">
+            <button class="cam-chip cam-chip-main" id="btnAutoShot" title="自动识别拍照：对准文档，识别清晰后自动拍摄一页">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3.2"/><path d="M12 2v1.5M12 20.5V22M2 12h1.5M20.5 12H22"/></svg>
+              <span>自动拍照</span>
+            </button>
+            <button class="cam-chip" id="btnAuto" title="一键批量识别多页：自动拍摄，翻页继续，结束自动 OCR">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="6" width="12" height="14" rx="2"/><path d="M8 3h9a2 2 0 0 1 2 2v12M8 11h5M8 15h4"/></svg>
+              <span>批量</span>
+            </button>
+          </div>
+          <div class="cam-right">
             <button class="cam-chip" id="btnTorch" title="闪光灯">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 2H9v7l-3 5h12l-3-5zM12 18v4"/></svg>
               <span>闪光</span>
@@ -84,7 +90,7 @@
             </button>
           </div>
         </div>
-        <div class="camera-hint" id="cameraHint">点「批量」一键识别多页：自动拍摄，翻页继续</div>
+        <div class="camera-hint" id="cameraHint">点「自动拍照」对准文档自动识别拍摄，或点「批量」连拍多页</div>
       </div>
 
       <!-- 拍照控制 -->
@@ -248,7 +254,7 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><path d="M7 12h10"/></svg>
         </div>
         <strong>慧扫 PDF</strong>
-        <span>版本 1.4.0 · 离线优先</span>
+        <span>版本 1.5.0 · 离线优先</span>
         <p>基于 Tesseract.js · PDF.js · jsPDF 构建<br>所有文档仅保存在本机，不上传云端</p>
       </div>
     </div>
@@ -273,13 +279,8 @@
   <!-- ========== 裁剪弹窗 ========== -->
   <div class="modal" id="cropModal">
     <div class="modal-full">
-      <header class="modal-header">
-        <button class="modal-exit" id="btnCropCancel">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
-          <span>退出</span>
-        </button>
-        <strong>调整边界</strong>
-        <span class="modal-spacer"></span>
+      <header class="modal-header crop-header">
+        <strong class="modal-title">调整边界</strong>
       </header>
       <div class="crop-stage" id="cropStage">
         <canvas id="cropCanvas"></canvas>
@@ -300,9 +301,13 @@
         </button>
       </div>
       <div class="crop-actions">
+        <button class="btn btn-ghost btn-crop-back" id="btnCropCancel">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 12H5M11 18l-6-6 6-6"/></svg>
+          返回
+        </button>
         <button class="btn btn-primary btn-confirm" id="btnCropConfirm">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6L9 17l-5-5"/></svg>
-          确定 · 加入页面
+          确定
         </button>
       </div>
     </div>

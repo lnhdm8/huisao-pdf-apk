@@ -216,18 +216,29 @@ svg { display: block; }
 
 .camera-topbar {
   position: absolute; top: 12px; left: 12px; right: 12px;
-  display: flex; justify-content: space-between; z-index: 2;
+  display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; z-index: 2;
 }
+.cam-left, .cam-right { display: flex; gap: 6px; align-items: center; }
 .cam-chip {
-  display: flex; align-items: center; gap: 5px;
-  padding: 6px 10px; border-radius: 20px;
+  display: flex; align-items: center; justify-content: center; gap: 5px;
+  min-height: 38px; padding: 6px 11px; border-radius: 20px;
   background: rgba(10, 14, 23, 0.6);
   backdrop-filter: blur(8px);
-  color: #fff; font-size: 11px;
+  color: #fff; font-size: 12px; font-weight: 500;
   border: 1px solid rgba(255,255,255,0.12);
+  transition: 0.18s;
 }
-.cam-chip svg { width: 15px; height: 15px; }
+.cam-chip svg { width: 16px; height: 16px; }
+.cam-chip:active { transform: scale(0.94); }
 .cam-chip.active { color: var(--mint); border-color: var(--mint); }
+/* 自动拍照主入口：更醒目、更好按 */
+.cam-chip-main {
+  background: rgba(0, 212, 170, 0.16);
+  border-color: rgba(0, 212, 170, 0.55);
+  color: #a9f5e2; font-weight: 700; font-size: 13px;
+  padding: 6px 14px;
+}
+.cam-chip-main.active { background: var(--mint); color: #06251d; border-color: var(--mint); }
 .camera-hint {
   position: absolute; bottom: 14px; left: 0; right: 0;
   text-align: center; font-size: 11px;
@@ -510,40 +521,43 @@ svg { display: block; }
   border-bottom: 1px solid var(--border);
 }
 .modal-header strong { font-size: 15px; }
-/* 退出按钮：带文字的大触控区，避免误触 */
-.modal-exit {
-  display: inline-flex; align-items: center; gap: 6px;
-  min-height: 46px; padding: 0 14px; margin-left: -8px;
-  border-radius: 12px; background: var(--surface-2);
-  border: 1px solid var(--border); color: var(--text-dim);
-  font-size: 14px; font-weight: 600; transition: 0.18s;
-}
-.modal-exit:active { transform: scale(0.96); background: var(--surface-3); color: var(--danger); }
-.modal-exit svg { width: 20px; height: 20px; }
-.modal-spacer { min-width: 76px; } /* 与退出按钮等宽，标题居中 */
+/* 裁剪弹窗专用：标题居中且放大 */
+.crop-header { justify-content: center; }
+.crop-header .modal-title { font-size: 18px; font-weight: 700; letter-spacing: 0.5px; }
 .crop-stage {
   flex: 1; min-height: 0; display: grid; place-items: center;
   padding: 12px 16px; overflow: hidden;
 }
 .crop-stage canvas { max-width: 100%; max-height: 100%; touch-action: none; }
-.crop-tools { display: flex; justify-content: space-around; padding: 8px 20px 4px; }
+.crop-tools { display: flex; justify-content: space-around; padding: 6px 20px 2px; }
 .tool-btn {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px;
-  min-height: 56px; padding: 6px 8px;
-  font-size: 12px; color: var(--text-dim); min-width: 64px;
+  min-height: 58px; padding: 6px 8px;
+  font-size: 14px; font-weight: 600; color: var(--text-dim); min-width: 72px;
   border-radius: 12px; transition: 0.18s;
 }
-.tool-btn svg { width: 24px; height: 24px; }
+.tool-btn svg { width: 26px; height: 26px; }
 .tool-btn:active { color: var(--accent); background: var(--surface-2); }
-.crop-tip { text-align: center; font-size: 11px; color: var(--muted); margin: 2px 0 10px; }
-/* 底部确定按钮：全宽大按钮，落在拇指可及区 */
+.crop-tip { text-align: center; font-size: 13px; color: var(--text-dim); margin: 4px 0 12px; }
+/* 返回 / 确定：并排一对大按钮，字号放大，整体抬离屏幕底部系统手势区 */
 .crop-actions {
-  padding: 0 16px calc(14px + var(--safe-bottom));
+  display: flex; gap: 12px; align-items: stretch;
+  padding: 6px 16px calc(30px + var(--safe-bottom));
   flex-shrink: 0;
 }
+.crop-actions .btn {
+  height: 58px; font-size: 18px; font-weight: 700;
+  border-radius: 15px; letter-spacing: 0.5px;
+}
+.btn-crop-back {
+  flex: 0 0 34%;
+  background: var(--surface-2); color: var(--text-dim);
+  border: 1px solid var(--border-strong);
+}
+.btn-crop-back:active { background: var(--surface-3); color: var(--text); }
+.btn-crop-back svg { width: 22px; height: 22px; }
 .btn-confirm {
-  width: 100%; height: 56px;
-  font-size: 16px; border-radius: 14px; letter-spacing: 0.5px;
+  flex: 1;
   box-shadow: 0 6px 20px rgba(79,141,247,0.38);
 }
 .btn-confirm svg { width: 22px; height: 22px; }
