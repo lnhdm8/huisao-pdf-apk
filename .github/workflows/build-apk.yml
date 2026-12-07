@@ -41,6 +41,11 @@ jobs:
           npm ci
           npx cap sync android
 
+      - name: Restore fixed signing key
+        run: |
+          base64 -d android/app/debug.keystore.b64 > android/app/debug.keystore
+          ls -l android/app/debug.keystore
+
       - name: Build debug APK
         working-directory: android
         run: |
@@ -53,9 +58,9 @@ jobs:
         run: |
           APK=$(find android/app/build/outputs/apk/debug -name '*.apk' | head -n 1)
           ls -lh "$APK"
-          cp "$APK" huisao-pdf-v1.3.0.apk
-          gh release delete v1.3.0 -y || true
-          gh release create v1.3.0 \
-            --title "慧扫PDF Pro v1.3.0" \
-            --notes "修复：相册读取改为 WebView 原生文件选择器（多选自动批量入队），修复自动对焦（连续 AF + 点按对焦 + 约束回退），修复误切系统相机导致拍照失效。保留一键批量识别多页、不变形透视校正、300/400DPI OCR 与中英印尼三语识别。" \
-            huisao-pdf-v1.3.0.apk
+          cp "$APK" huisao-pdf-v1.3.1.apk
+          gh release delete v1.3.1 -y || true
+          gh release create v1.3.1 \
+            --title "慧扫PDF Pro v1.3.1" \
+            --notes "修复安装冲突：改用固定签名密钥、versionCode 递增到 4，以后可直接覆盖升级。首次从旧版升级请先卸载旧版（旧版为 GitHub Actions 随机临时签名，无法继承），之后不再需要卸载。功能同 v1.3.0：一键批量多页扫描、相册多选导入、连续自动对焦、不变形透视校正、300/400DPI OCR、中英印尼三语识别。" \
+            huisao-pdf-v1.3.1.apk
