@@ -39,7 +39,7 @@ const Scanner = (() => {
   let torchSupported = false;
   let torchOn = false;
   let batchMode = false;
-  let autoMode = false;          // 自动识别拍照
+  let autoMode = false;          // 批量识别模式（一键批量拍多页 + OCR）
   let autoLoopId = null;
   let autoBusy = false;          // 拍照/处理后短暂锁定
   let stableFrames = 0;          // 连续稳定帧计数
@@ -47,6 +47,15 @@ const Scanner = (() => {
   let detectFrame = null;        // 复用离屏画布
   let overlayCtx = null;
   let autoCooldownUntil = 0;
+
+  /* ---------- 批量多页状态 ---------- */
+  const BATCH_MAX_PAGES = 40;       // 单次批量上限，防止无限拍摄
+  let batchWaitingTurn = false;     // 已拍一页，等待用户翻页
+  let lastFrameSig = null;          // 上一页画面指纹（8×8 灰度）
+  let turnChangeFrames = 0;         // 连续变化帧计数
+  let batchIdleStart = 0;           // 等待翻页开始时间
+  const BATCH_TURN_TIMEOUT = 15000; // 等待翻页超时（ms），超时后自动识别
+  let targetPages = 0;              // 目标页数，0=不限
 
   // 待生成页面队列：{ id, canvas, dataUrl }
   const queue = [];
@@ -114,18 +123,89 @@ const Scanner = (() => {
     if (ov && overlayCtx) overlayCtx.clearRect(0, 0, ov.width, ov.height);
   }
 
-  /* ---------- 自动识别拍照引擎 ---------- */
+  /* ---------- 一键批量识别引擎 ---------- */
+  let batchStartCount = 0;      // 启动批量时队列中已有页数
+  let onBatchDone = () => {};   // 批量完成回调（由 app.js 注入）
+
+  function setBatchDoneHandler(fn) { if (typeof fn === 'function') onBatchDone = fn; }
+
+  /** 8×8 灰度指纹：用于判断「已翻页」 */
+  function frameSignature(ctx, fw, fh) {
+    const N = 8, sig = new Float32Array(N * N);
+    let data;
+    try { data = ctx.getImageData(0, 0, fw, fh).data; } catch (e) { return null; }
+    const cw = Math.max(1, Math.floor(fw / N)), ch = Math.max(1, Math.floor(fh / N));
+    for (let gy = 0; gy < N; gy++) {
+      for (let gx = 0; gx < N; gx++) {
+        let sum = 0, n = 0;
+        for (let y = gy * ch; y < Math.min(fh, (gy + 1) * ch); y += 2) {
+          for (let x = gx * cw; x < Math.min(fw, (gx + 1) * cw); x += 2) {
+            const i = (y * fw + x) * 4;
+            sum += 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+            n++;
+          }
+        }
+        sig[gy * N + gx] = sum / Math.max(1, n);
+      }
+    }
+    return sig;
+  }
+
+  function signatureDiff(a, b) {
+    if (!a || !b || a.length !== b.length) return 0;
+    let d = 0;
+    for (let i = 0; i < a.length; i++) d += Math.abs(a[i] - b[i]);
+    return d / a.length;
+  }
+
+  function batchLabel() {
+    const n = Math.max(0, queue.length - batchStartCount);
+    return targetPages ? `${n} / ${targetPages}` : `${n}`;
+  }
+
+  function updateBatchHint() {
+    const hint = $('#cameraHint');
+    if (!hint) return;
+    if (!autoMode) { hint.textContent = '将文档放入框内，保持光线充足'; return; }
+    if (batchWaitingTurn) {
+      hint.textContent = `已拍 ${batchLabel()} 页 · 请翻到下一页（15 秒无操作将自动识别）`;
+    } else {
+      hint.textContent = `批量识别中 · 已拍 ${batchLabel()} 页 · 对准文档自动拍摄`;
+    }
+  }
+
   function setAutoMode(on) {
     autoMode = !!on;
     const btn = $('#btnAuto');
-    if (btn) btn.classList.toggle('active', autoMode);
+    if (btn) {
+      btn.classList.toggle('active', autoMode);
+      const label = btn.querySelector('span');
+      if (label) label.textContent = autoMode ? '停止' : '批量';
+    }
     const badge = $('#qualityBadge');
     if (badge) badge.hidden = !autoMode;
-    const hint = $('#cameraHint');
-    if (hint) hint.textContent = autoMode
-      ? '自动模式：对准文档并保持稳定，将自动拍摄'
-      : '将文档放入框内，保持光线充足';
-    if (autoMode && stream) startAutoLoop(); else stopAuto();
+    if (autoMode) {
+      batchStartCount = queue.length;
+      batchWaitingTurn = false;
+      lastFrameSig = null;
+      turnChangeFrames = 0;
+      batchIdleStart = 0;
+      stableFrames = 0;
+      lastQuadNorm = null;
+      if (!stream) {
+        // 未开摄像头时先尝试开启，成功后再启动循环；失败则退出批量模式
+        startCamera().then(ok => {
+          if (ok && autoMode) startAutoLoop();
+          else if (!ok && autoMode) setAutoMode(false);
+        });
+      } else {
+        startAutoLoop();
+      }
+      Core.toast('批量识别已启动：逐页自动拍摄，翻页后继续');
+    } else {
+      stopAuto();
+    }
+    updateBatchHint();
     try { localStorage.setItem('huisao_auto', autoMode ? '1' : '0'); } catch (e) {}
   }
 
@@ -143,11 +223,60 @@ const Scanner = (() => {
   function stopAuto() {
     if (autoLoopId) { clearInterval(autoLoopId); autoLoopId = null; }
     stableFrames = 0; lastQuadNorm = null;
+    batchWaitingTurn = false;
     const cd = $('#autoCountdown'); if (cd) cd.hidden = true;
   }
 
+  /** 批量结束：停止拍摄，把所有已拍页面交给 App 批量 OCR */
+  function finishBatch(reason) {
+    if (!autoMode) return;
+    autoMode = false;
+    stopAuto();
+    const btn = $('#btnAuto');
+    if (btn) {
+      btn.classList.remove('active');
+      const label = btn.querySelector('span');
+      if (label) label.textContent = '批量';
+    }
+    const badge = $('#qualityBadge'); if (badge) badge.hidden = true;
+    updateBatchHint();
+    try { localStorage.setItem('huisao_auto', '0'); } catch (e) {}
+    const count = queue.length - batchStartCount;
+    if (!count) { Core.toast('未拍摄到页面，请对准文档后重试', 'error'); return; }
+    Core.toast(`批量拍摄完成：${count} 页，正在批量识别…`, 'success');
+    onBatchDone(count);
+  }
+
   function autoTick() {
-    if (!autoMode || autoBusy || Date.now() < autoCooldownUntil) return;
+    if (!autoMode || autoBusy) return;
+
+    // 等待翻页阶段：检测画面变化，变化持续 3 帧认为换了新页
+    if (batchWaitingTurn) {
+      if (Date.now() < autoCooldownUntil) return;
+      const video = $('#cameraVideo');
+      if (!stream || video.readyState < 2 || !video.videoWidth) return;
+      if (!detectFrame) detectFrame = document.createElement('canvas');
+      const w2 = 160, h2 = Math.max(1, Math.round(160 * video.videoHeight / video.videoWidth));
+      detectFrame.width = w2; detectFrame.height = h2;
+      const c2 = detectFrame.getContext('2d', { willReadFrequently: true });
+      c2.drawImage(video, 0, 0, w2, h2);
+      const sig = frameSignature(c2, w2, h2);
+      const diff = signatureDiff(sig, lastFrameSig);
+      if (diff > 13) turnChangeFrames++; else turnChangeFrames = 0;
+      if (turnChangeFrames >= 3) {
+        batchWaitingTurn = false;
+        turnChangeFrames = 0;
+        stableFrames = 0;
+        lastQuadNorm = null;
+        autoCooldownUntil = Date.now() + 300;
+        updateBatchHint();
+      } else if (Date.now() - batchIdleStart > BATCH_TURN_TIMEOUT) {
+        finishBatch('idle');
+      }
+      return;
+    }
+
+    if (Date.now() < autoCooldownUntil) return;
     const video = $('#cameraVideo');
     if (!stream || video.readyState < 2 || !video.videoWidth) return;
     if (!detectFrame) detectFrame = document.createElement('canvas');
@@ -173,7 +302,7 @@ const Scanner = (() => {
     if (badge && quality) {
       badge.hidden = false;
       badge.className = 'quality-badge ' + (quality.ok ? 'good' : quality.score >= 45 ? 'warn' : 'bad');
-      qt.textContent = quality.ok ? `画质 ${quality.score} · 可拍摄`
+      qt.textContent = quality.ok ? `画质 ${quality.score} · 即将拍摄第 ${queue.length - batchStartCount + 1} 页`
         : (quality.reasons[0] || `画质 ${quality.score}`);
     }
 
@@ -202,6 +331,10 @@ const Scanner = (() => {
           if (cd) cd.hidden = true;
           autoCapture(quad);
           setTimeout(() => { autoBusy = false; }, 900);
+        }
+        // 达到目标页数自动结束
+        if (targetPages && queue.length - batchStartCount >= targetPages) {
+          setTimeout(() => finishBatch('target'), 500);
         }
       }
     } else {
@@ -254,8 +387,18 @@ const Scanner = (() => {
     flash();
     if (navigator.vibrate) navigator.vibrate(45);
     processPage(c, fullQuad || Core.fullFrame(c.width, c.height));
-    autoCooldownUntil = Date.now() + 1800;
+    // 记录本页指纹，进入「等待翻页」，避免同一页被重复拍摄
+    const sf = document.createElement('canvas');
+    sf.width = 160; sf.height = Math.max(1, Math.round(160 * c.height / c.width));
+    const sctx = sf.getContext('2d', { willReadFrequently: true });
+    sctx.drawImage(video, 0, 0, sf.width, sf.height);
+    lastFrameSig = frameSignature(sctx, sf.width, sf.height);
+    batchWaitingTurn = true;
+    batchIdleStart = Date.now();
+    turnChangeFrames = 0;
+    autoCooldownUntil = Date.now() + 1200;
     stableFrames = 0; lastQuadNorm = null;
+    updateBatchHint();
   }
 
   async function flipCamera() {
@@ -568,10 +711,14 @@ const Scanner = (() => {
     $('#btnStartCamera').onclick = startCamera;
     $('#btnCapture').onclick = capture;
     $('#btnAuto').onclick = () => {
-      setAutoMode(!autoMode);
-      Core.toast(autoMode ? '自动识别拍照已开启' : '已切换为手动拍照');
+      if (autoMode) {
+        // 批量进行中再次点击 = 立即结束并识别已拍页面
+        finishBatch('manual');
+      } else {
+        setAutoMode(true);
+      }
     };
-    try { setAutoMode(localStorage.getItem('huisao_auto') === '1'); } catch (e) {}
+    try { localStorage.setItem('huisao_auto', '0'); } catch (e) {}
     $('#btnFlip').onclick = flipCamera;
     $('#btnTorch').onclick = toggleTorch;
     $('#btnGallery').onclick = async () => {
@@ -636,6 +783,9 @@ const Scanner = (() => {
     init, startCamera, stopCamera,
     getQueue: () => queue,
     clearQueue,
+    setBatchDoneHandler,
+    isBatchRunning: () => autoMode,
+    setTargetPages(n) { targetPages = Math.max(0, Math.min(BATCH_MAX_PAGES, Number(n) || 0)); },
     addCanvas(canvas) { processPage(canvas, Core.autoDetectCorners(canvas)); }
   };
 })();
