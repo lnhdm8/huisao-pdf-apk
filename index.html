@@ -248,7 +248,7 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><path d="M7 12h10"/></svg>
         </div>
         <strong>慧扫 PDF</strong>
-        <span>版本 1.0.0 · 离线优先</span>
+        <span>版本 1.4.0 · 离线优先</span>
         <p>基于 Tesseract.js · PDF.js · jsPDF 构建<br>所有文档仅保存在本机，不上传云端</p>
       </div>
     </div>
@@ -274,15 +274,17 @@
   <div class="modal" id="cropModal">
     <div class="modal-full">
       <header class="modal-header">
-        <button class="icon-btn" id="btnCropCancel">
+        <button class="modal-exit" id="btnCropCancel">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+          <span>退出</span>
         </button>
         <strong>调整边界</strong>
-        <button class="text-btn accent" id="btnCropConfirm">确定</button>
+        <span class="modal-spacer"></span>
       </header>
       <div class="crop-stage" id="cropStage">
         <canvas id="cropCanvas"></canvas>
       </div>
+      <p class="crop-tip">拖动四角控制点框选文档区域，或点「自动检测」</p>
       <div class="crop-tools">
         <button class="tool-btn" id="btnRotateLeft">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
@@ -297,7 +299,12 @@
           右转
         </button>
       </div>
-      <p class="crop-tip">拖动四角控制点框选文档区域</p>
+      <div class="crop-actions">
+        <button class="btn btn-primary btn-confirm" id="btnCropConfirm">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6L9 17l-5-5"/></svg>
+          确定 · 加入页面
+        </button>
+      </div>
     </div>
   </div>
 

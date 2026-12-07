@@ -1,6 +1,6 @@
 {
   "name": "huisao-pdf",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "慧扫 PDF - 高精度扫描阅读 App",
   "private": true,
   "scripts": {
