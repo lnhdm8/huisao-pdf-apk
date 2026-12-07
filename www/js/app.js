@@ -147,8 +147,30 @@ const App = (() => {
       `慧扫OCR_${formatDate(Date.now()).replace(/[: ]/g, '')}.txt`);
   }
 
+  /* ---------- 一键批量识别：扫描结束后自动 OCR 全部页面并生成可搜索 PDF ---------- */
+  let batchBusy = false;
+  async function batchFinish() {
+    if (batchBusy) return;
+    const pages = Scanner.getQueue();
+    if (!pages.length) return;
+    batchBusy = true;
+    try {
+      toast(`正在批量识别 ${pages.length} 页…`);
+      const results = await runOcr(pages);
+      if (!results) { batchBusy = false; return; }
+      // 识别完成后自动生成可搜索 PDF，保留识别结果供查看
+      setTimeout(async () => {
+        await createPdf(true, { keepOcrOpen: true });
+        batchBusy = false;
+      }, 900);
+    } catch (e) {
+      console.error(e);
+      batchBusy = false;
+    }
+  }
+
   /* ---------- PDF 生成 ---------- */
-  async function createPdf(withText = false) {
+  async function createPdf(withText = false, opts = {}) {
     const pages = Scanner.getQueue();
     if (!pages.length) { toast('请先扫描至少一页', 'error'); return; }
     if (typeof jsPDF === 'undefined') { toast('PDF 组件未加载，请检查网络', 'error'); return; }
@@ -209,11 +231,13 @@ const App = (() => {
       };
       await Core.DB.put(record);
       Scanner.clearQueue();
-      $('#ocrModal').classList.remove('open');
+      if (!opts.keepOcrOpen) $('#ocrModal').classList.remove('open');
       lastOcrResults = null;
       ocrText = '';
-      toast('PDF 已生成并保存到文档库', 'success');
-      showView('library');
+      toast(opts.keepOcrOpen
+        ? `可搜索 PDF 已生成（${record.pageCount} 页），文字已保存`
+        : 'PDF 已生成并保存到文档库', 'success');
+      if (!opts.keepOcrOpen) showView('library');
       return record;
     } catch (err) {
       console.error(err);
@@ -409,6 +433,16 @@ const App = (() => {
     };
     $('#autoCropToggle').onchange = e => { APP_STATE.autoCrop = e.target.checked; savePrefs(); };
     $('#btnLangSettings').onclick = () => showView('scan');
+    const batchTargets = [0, 5, 10, 20];
+    $('#btnBatchTarget').onclick = () => {
+      const cur = Number($('#btnBatchTarget').dataset.n || 0);
+      const next = batchTargets[(batchTargets.indexOf(cur) + 1) % batchTargets.length];
+      $('#btnBatchTarget').dataset.n = String(next);
+      $('#btnBatchTarget').textContent = next ? `${next} 页后自动识别` : '不限页数';
+      Scanner.setTargetPages(next);
+      toast(next ? `批量页数：${next} 页` : '批量页数：不限（15 秒无操作自动识别）');
+    };
+
     $('#btnDpiSettings').onclick = () => {
       const opts = [200, 300, 400];
       const next = opts[(opts.indexOf(APP_STATE.dpi) + 1) % opts.length];
@@ -426,6 +460,7 @@ const App = (() => {
     };
 
     Scanner.init(() => {});
+    Scanner.setBatchDoneHandler(() => batchFinish());
     Reader.init();
 
     if ('serviceWorker' in navigator) {
