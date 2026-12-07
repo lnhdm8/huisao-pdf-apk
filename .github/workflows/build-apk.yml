@@ -1,0 +1,46 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install SDK components
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0" "platform-tools"
+
+      - name: Build debug APK
+        working-directory: android
+        run: |
+          chmod +x ./gradlew
+          ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Publish APK to release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          APK=$(find android/app/build/outputs/apk/debug -name '*.apk' | head -n 1)
+          ls -lh "$APK"
+          cp "$APK" huisao-pdf-v1.0.0.apk
+          gh release delete v1.0.0 -y || true
+          gh release create v1.0.0 \
+            --title "慧扫PDF v1.0.0" \
+            --notes "高精度 PDF 扫描阅读 App：自动边缘检测、透视校正、光照校正、中英印尼三语 OCR、可搜索文字层、PDF 阅读器。" \
+            huisao-pdf-v1.0.0.apk

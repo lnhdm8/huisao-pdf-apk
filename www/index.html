@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#0a0e17">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="慧扫 PDF">
+  <meta name="description" content="高精度 PDF 扫描与阅读 — 拍照转 PDF、三语 OCR、可搜索文本层">
+  <link rel="manifest" href="manifest.json">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="css/style.css">
+  <title>慧扫 PDF · 高精度扫描与阅读</title>
+</head>
+<body>
+
+<div class="app-shell" id="appShell">
+
+  <!-- ========== 扫描页 ========== -->
+  <section class="view active" id="view-scan">
+    <header class="app-header">
+      <div class="brand">
+        <div class="brand-mark">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/>
+            <path d="M7 12h10"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <strong>慧扫 PDF</strong>
+          <span>精准扫描 · 三语 OCR · 智能校正</span>
+        </div>
+      </div>
+      <button class="icon-btn" id="btnSettings" aria-label="设置">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6h.09A1.65 1.65 0 0 0 10 3.09V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+        </svg>
+      </button>
+    </header>
+
+    <div class="scan-body">
+      <!-- 扫描模式选择 -->
+      <div class="segmented" id="scanMode">
+        <button class="seg active" data-mode="document">文档</button>
+        <button class="seg" data-mode="card">名片</button>
+        <button class="seg" data-mode="whiteboard">白板</button>
+      </div>
+
+      <!-- 取景器 -->
+      <div class="camera-frame" id="cameraFrame">
+        <video id="cameraVideo" autoplay playsinline muted></video>
+        <canvas id="cameraCanvas" style="display:none"></canvas>
+        <div class="camera-placeholder" id="cameraPlaceholder">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+            <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
+            <circle cx="12" cy="13" r="4"/>
+          </svg>
+          <p>点击开启摄像头</p>
+          <span>或点击下方「相册」导入图片</span>
+          <button class="btn btn-primary btn-sm" id="btnStartCamera">开启摄像头</button>
+        </div>
+        <div class="viewfinder" aria-hidden="true">
+          <i class="vf tl"></i><i class="vf tr"></i><i class="vf bl"></i><i class="vf br"></i>
+        </div>
+        <div class="camera-topbar">
+          <button class="cam-chip" id="btnTorch" title="闪光灯">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 2H9v7l-3 5h12l-3-5zM12 18v4"/></svg>
+            <span>闪光</span>
+          </button>
+          <button class="cam-chip" id="btnFlip" title="切换摄像头">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 0 1 15-6.7L21 8M21 3v5h-5M21 12a9 9 0 0 1-15 6.7L3 16M3 21v-5h5"/></svg>
+            <span>翻转</span>
+          </button>
+        </div>
+        <div class="camera-hint" id="cameraHint">将文档放入框内，保持光线充足</div>
+      </div>
+
+      <!-- 拍照控制 -->
+      <div class="capture-bar">
+        <button class="cap-btn gallery-btn" id="btnGallery" title="从相册导入">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+          <span>相册</span>
+        </button>
+        <button class="shutter" id="btnCapture" title="拍照">
+          <span class="shutter-inner"></span>
+        </button>
+        <button class="cap-btn batch-btn" id="btnBatch" title="批量扫描">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>
+          <span>连拍</span>
+        </button>
+      </div>
+
+      <!-- 待生成页面队列 -->
+      <div class="queue-section" id="queueSection" hidden>
+        <div class="section-head">
+          <h3>待生成页面 <span class="count-badge" id="queueCount">0</span></h3>
+          <button class="text-btn" id="btnClearQueue">清空</button>
+        </div>
+        <div class="page-queue" id="pageQueue"></div>
+        <div class="queue-actions">
+          <button class="btn btn-ghost" id="btnOcrPreview">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2M8 12h8M8 9h8M8 15h5"/></svg>
+            识别文字
+          </button>
+          <button class="btn btn-primary" id="btnCreatePdf">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M12 18v-6M9 15h6"/></svg>
+            生成 PDF
+          </button>
+        </div>
+      </div>
+
+      <!-- OCR 设置条 -->
+      <div class="ocr-settings" id="ocrSettings">
+        <div class="engine-badge">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l2.4 6.6L21 11l-6.6 2.4L12 20l-2.4-6.6L3 11l6.6-2.4z"/></svg>
+          <span>精准引擎：Canny 边缘 + Sauvola 二值化 + 透视校正 + 自动去偏斜</span>
+        </div>
+        <div class="setting-row">
+          <div class="setting-label">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 0 20M12 2a15.3 15.3 0 0 0 0 20"/></svg>
+            <span>识别语言</span>
+          </div>
+          <div class="lang-chips" id="langChips">
+            <button class="lang-chip active" data-lang="chi_sim">中文</button>
+            <button class="lang-chip active" data-lang="eng">EN</button>
+            <button class="lang-chip" data-lang="ind">ID</button>
+          </div>
+        </div>
+        <div class="setting-row">
+          <div class="setting-label">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v2M12 19v2M5 12H3M21 12h-2M6.3 6.3L4.9 4.9M19.1 19.1l-1.4-1.4M17.7 6.3l1.4-1.4M4.9 19.1l1.4-1.4"/><circle cx="12" cy="12" r="4"/></svg>
+            <span>图像增强</span>
+          </div>
+          <div class="lang-chips" id="enhanceChips">
+            <button class="lang-chip active" data-enhance="auto">自动</button>
+            <button class="lang-chip" data-enhance="color">彩色</button>
+            <button class="lang-chip" data-enhance="gray">灰度</button>
+            <button class="lang-chip" data-enhance="bw">黑白</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ========== 文档库页 ========== -->
+  <section class="view" id="view-library">
+    <header class="app-header">
+      <div class="brand">
+        <div class="brand-text">
+          <strong>我的文档</strong>
+          <span id="libraryCount">共 0 份 PDF</span>
+        </div>
+      </div>
+      <button class="icon-btn" id="btnImportPdf" aria-label="导入 PDF">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+      </button>
+    </header>
+
+    <div class="library-body">
+      <div class="search-box">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.3-4.3"/></svg>
+        <input type="text" id="librarySearch" placeholder="搜索文档名称或 OCR 文本…">
+      </div>
+
+      <div class="sort-row">
+        <span>最近文档</span>
+        <button class="text-btn" id="btnSort">按时间排序 ▾</button>
+      </div>
+
+      <div class="doc-list" id="docList"></div>
+
+      <div class="empty-state" id="libraryEmpty">
+        <div class="empty-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M9 13h6M9 17h4"/></svg>
+        </div>
+        <h3>还没有文档</h3>
+        <p>去「扫描」拍一张，或导入已有的 PDF 文件</p>
+        <button class="btn btn-primary btn-sm" id="btnGoScan">开始扫描</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ========== 设置页 ========== -->
+  <section class="view" id="view-settings">
+    <header class="app-header">
+      <div class="brand"><div class="brand-text"><strong>设置</strong><span>偏好与关于</span></div></div>
+    </header>
+    <div class="settings-body">
+      <div class="settings-group">
+        <h4>OCR 与扫描</h4>
+        <div class="settings-card">
+          <div class="settings-item">
+            <div><strong>默认识别语言</strong><span>中文 + 英文 + 印尼文</span></div>
+            <button class="mini-btn" id="btnLangSettings">更改</button>
+          </div>
+          <div class="settings-item">
+            <div><strong>扫描分辨率</strong><span>高清 (300 DPI)</span></div>
+            <button class="mini-btn" id="btnDpiSettings">更改</button>
+          </div>
+          <div class="settings-item">
+            <div><strong>自动边缘检测</strong><span>拍照后自动校正透视</span></div>
+            <label class="switch"><input type="checkbox" id="autoCropToggle" checked><span class="slider"></span></label>
+          </div>
+        </div>
+      </div>
+
+      <div class="settings-group">
+        <h4>外观</h4>
+        <div class="settings-card">
+          <div class="settings-item">
+            <div><strong>深色模式</strong><span>护眼夜间界面</span></div>
+            <label class="switch"><input type="checkbox" id="darkModeToggle" checked><span class="slider"></span></label>
+          </div>
+        </div>
+      </div>
+
+      <div class="settings-group">
+        <h4>存储</h4>
+        <div class="settings-card">
+          <div class="settings-item">
+            <div><strong>本地文档</strong><span id="storageInfo">0 份文档 · 0 MB</span></div>
+            <button class="mini-btn danger" id="btnClearAll">清空</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="about-card">
+        <div class="about-logo">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><path d="M7 12h10"/></svg>
+        </div>
+        <strong>慧扫 PDF</strong>
+        <span>版本 1.0.0 · 离线优先</span>
+        <p>基于 Tesseract.js · PDF.js · jsPDF 构建<br>所有文档仅保存在本机，不上传云端</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ========== 底部导航 ========== -->
+  <nav class="bottom-nav">
+    <button class="nav-item active" data-view="scan">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><path d="M7 12h10"/></svg>
+      <span>扫描</span>
+    </button>
+    <button class="nav-item" data-view="library">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+      <span>文档</span>
+    </button>
+    <button class="nav-item" data-view="settings">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6h.09A1.65 1.65 0 0 0 10 3.09V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      <span>设置</span>
+    </button>
+  </nav>
+
+  <!-- ========== 裁剪弹窗 ========== -->
+  <div class="modal" id="cropModal">
+    <div class="modal-full">
+      <header class="modal-header">
+        <button class="icon-btn" id="btnCropCancel">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+        <strong>调整边界</strong>
+        <button class="text-btn accent" id="btnCropConfirm">确定</button>
+      </header>
+      <div class="crop-stage" id="cropStage">
+        <canvas id="cropCanvas"></canvas>
+      </div>
+      <div class="crop-tools">
+        <button class="tool-btn" id="btnRotateLeft">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+          左转
+        </button>
+        <button class="tool-btn" id="btnAutoDetect">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><path d="M12 8v8M8 12h8"/></svg>
+          自动检测
+        </button>
+        <button class="tool-btn" id="btnRotateRight">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>
+          右转
+        </button>
+      </div>
+      <p class="crop-tip">拖动四角控制点框选文档区域</p>
+    </div>
+  </div>
+
+  <!-- ========== OCR 结果弹窗 ========== -->
+  <div class="modal" id="ocrModal">
+    <div class="modal-sheet">
+      <header class="modal-header">
+        <button class="icon-btn" id="btnOcrClose">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+        <strong>OCR 文字识别</strong>
+        <button class="text-btn accent" id="btnCopyOcr">复制全部</button>
+      </header>
+      <div class="ocr-progress" id="ocrProgress">
+        <div class="progress-ring"><svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="15" class="ring-bg"/><circle cx="18" cy="18" r="15" class="ring-fg" id="ocrRing"/></svg><span id="ocrProgressText">0%</span></div>
+        <p id="ocrStatus">正在初始化识别引擎…</p>
+        <small>首次使用需下载语言模型（约 15–40 MB）</small>
+      </div>
+      <div class="ocr-result" id="ocrResult" hidden></div>
+      <div class="ocr-footer">
+        <button class="btn btn-ghost" id="btnOcrDownload">下载 TXT</button>
+        <button class="btn btn-primary" id="btnOcrToPdf">生成可搜索 PDF</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========== PDF 阅读器 ========== -->
+  <div class="reader" id="reader">
+    <header class="reader-header">
+      <button class="icon-btn" id="btnReaderBack">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6"/></svg>
+      </button>
+      <div class="reader-title">
+        <strong id="readerName">文档</strong>
+        <span id="readerPages">第 1 / 1 页</span>
+      </div>
+      <button class="icon-btn" id="btnReaderSearch">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.3-4.3"/></svg>
+      </button>
+      <button class="icon-btn" id="btnReaderMenu">
+        <svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>
+      </button>
+    </header>
+
+    <div class="reader-search" id="readerSearchBar" hidden>
+      <input type="search" id="readerSearchInput" placeholder="在文档中搜索…">
+      <span id="searchResultCount"></span>
+      <button class="text-btn" id="btnSearchClose">关闭</button>
+    </div>
+
+    <div class="reader-canvas-wrap" id="readerCanvasWrap">
+      <div class="pdf-loading" id="pdfLoading"><div class="spinner"></div><p>正在加载 PDF…</p></div>
+      <canvas id="pdfCanvas"></canvas>
+      <div class="text-layer" id="textLayer"></div>
+    </div>
+
+    <div class="reader-toolbar">
+      <button class="tool-btn" id="btnZoomOut">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M8 11h6M21 21l-4.3-4.3"/></svg>
+      </button>
+      <span class="zoom-label" id="zoomLabel">100%</span>
+      <button class="tool-btn" id="btnZoomIn">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M8 11h6M11 8v6M21 21l-4.3-4.3"/></svg>
+      </button>
+      <span class="toolbar-divider"></span>
+      <button class="tool-btn" id="btnPrevPage">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6"/></svg>
+      </button>
+      <span class="page-label" id="pageLabel">1 / 1</span>
+      <button class="tool-btn" id="btnNextPage">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18l6-6-6-6"/></svg>
+      </button>
+      <span class="toolbar-divider"></span>
+      <button class="tool-btn" id="btnThumbnails">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+      </button>
+    </div>
+
+    <div class="reader-menu" id="readerMenu" hidden>
+      <button id="btnReaderDownload">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
+        下载 PDF
+      </button>
+      <button id="btnReaderNight">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+        夜间阅读
+      </button>
+      <button id="btnReaderShare">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg>
+        分享文档
+      </button>
+    </div>
+
+    <div class="thumbnail-drawer" id="thumbnailDrawer" hidden>
+      <div class="drawer-head"><strong>页面缩略图</strong><button class="icon-btn" id="btnThumbClose">×</button></div>
+      <div class="thumb-grid" id="thumbGrid"></div>
+    </div>
+  </div>
+
+  <!-- ========== 全局提示 ========== -->
+  <div class="toast" id="toast"></div>
+
+  <!-- 隐藏的文件输入 -->
+  <input type="file" id="galleryInput" accept="image/*" multiple hidden>
+  <input type="file" id="pdfInput" accept="application/pdf" hidden>
+  <input type="file" id="batchCameraInput" accept="image/*" capture="environment" hidden>
+
+</div>
+
+<!-- 第三方库（CDN，Service Worker 缓存） -->
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js"></script>
+
+<script src="js/core.js"></script>
+<script src="js/vision.js"></script>
+<script src="js/scanner.js"></script>
+<script src="js/reader.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

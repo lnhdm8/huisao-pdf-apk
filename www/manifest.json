@@ -1,0 +1,17 @@
+{
+  "name": "慧扫 PDF — 高精度扫描与阅读",
+  "short_name": "慧扫 PDF",
+  "description": "手机端精准 PDF 扫描仪：Canny 边缘检测 + Sauvola 二值化 + 光照校正 + 透视校正，中英印尼三语 OCR，可搜索文本层与 PDF 阅读器",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0a0e17",
+  "theme_color": "#0a0e17",
+  "lang": "zh-CN",
+  "categories": ["productivity", "utilities"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

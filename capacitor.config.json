@@ -1,0 +1,10 @@
+{
+  "appId": "com.huisao.pdf",
+  "appName": "慧扫PDF",
+  "webDir": "www",
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false
+  }
+}

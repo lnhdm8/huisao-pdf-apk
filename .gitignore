@@ -1,0 +1,10 @@
+node_modules/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+*.log
+.DS_Store
+preview.png
+_selftest.html
+_edgetest.html
